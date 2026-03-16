@@ -1,0 +1,102 @@
+version: "3.8"
+
+services:
+  # ============================================================
+  # MySQL Database
+  # ============================================================
+  db:
+    image: mysql:8.0
+    container_name: wp-db
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: wordpress
+      MYSQL_USER: wordpress
+      MYSQL_PASSWORD: wordpress_password
+      MYSQL_ROOT_PASSWORD: root_password
+    volumes:
+      - db_data:/var/lib/mysql
+    networks:
+      - wp-network
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ============================================================
+  # WordPress
+  # Setting max upload via UPLOAD_MAX_FILESIZE & POST_MAX_SIZE
+  # ============================================================
+  wordpress:
+    image: wordpress:latest
+    container_name: wp-app
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "8080:80"
+    environment:
+      WORDPRESS_DB_HOST: db:3306
+      WORDPRESS_DB_USER: wordpress
+      WORDPRESS_DB_PASSWORD: wordpress_password
+      WORDPRESS_DB_NAME: wordpress
+      # ── Max Upload Settings ──
+      UPLOAD_MAX_FILESIZE: ${WP_UPLOAD_MAX_FILESIZE:-256M}
+      POST_MAX_SIZE: ${WP_POST_MAX_SIZE:-256M}
+    volumes:
+      - wp_data:/var/www/html
+      - ./uploads.ini:/usr/local/etc/php/conf.d/uploads.ini:ro
+    networks:
+      - wp-network
+
+  # ============================================================
+  # phpMyAdmin
+  # Setting max SQL upload via UPLOAD_LIMIT
+  # ============================================================
+  phpmyadmin:
+    image: phpmyadmin:latest
+    container_name: wp-phpmyadmin
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "8081:80"
+    environment:
+      PMA_HOST: db
+      PMA_PORT: 3306
+      PMA_USER: root
+      PMA_PASSWORD: root_password
+      # ── Max SQL Upload Settings ──
+      UPLOAD_LIMIT: ${PMA_UPLOAD_LIMIT:-512M}
+      MEMORY_LIMIT: ${PMA_MEMORY_LIMIT:-512M}
+      MAX_EXECUTION_TIME: ${PMA_MAX_EXECUTION_TIME:-600}
+    networks:
+      - wp-network
+
+  # ============================================================
+  # Tiny File Manager
+  # Runs as root, mounts WordPress files
+  # ============================================================
+  filemanager:
+    image: tinyfilemanager/tinyfilemanager:master
+    container_name: wp-filemanager
+    restart: unless-stopped
+    depends_on:
+      - wordpress
+    ports:
+      - "8082:80"
+    volumes:
+      - wp_data:/var/www/html/data
+    user: "0:0"   # ← Run as root
+    networks:
+      - wp-network
+
+volumes:
+  db_data:
+  wp_data:
+
+networks:
+  wp-network:
+    driver: bridge
